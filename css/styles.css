@@ -774,3 +774,12 @@ html[data-theme] #libraryNoteBody::-webkit-scrollbar-thumb { background:var(--gl
 #libraryNoteBody ol,#noteReaderBody ol { list-style:decimal; }
 #noteImageFile[hidden] { display:none; }
 .note-image-hint { font-size:.7rem; color:var(--glass-muted); margin:0 0 12px; }
+.stats-budget-total { padding:14px; margin:14px 0; border:1px solid var(--glass-line); border-radius:10px; background:var(--glass-inset); }
+.stats-budget-total .category-bar-track { margin-top:12px; }
+#statsBudgetSummary,#statsBudgetStatus { font-size:.8rem; margin:9px 0; overflow-wrap:anywhere; }
+#statsBudgetStatus:empty { display:none; }
+.category-goal-row { padding:12px 0; border-bottom:1px solid var(--glass-line); display:grid; gap:8px; min-width:0; }
+.category-goal-head { display:flex; justify-content:space-between; gap:12px; font-size:.82rem; }
+.category-goal-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.78rem; }
+.category-goal-controls input { width:150px; max-width:100%; min-width:0; padding:7px 9px; font:inherit; border:1px solid var(--glass-line); border-radius:7px; }
+@media(max-width:640px){.category-goal-controls input { width:125px; font-size:16px; }.stats-budget-total .category-goal-controls label { flex-basis:100%; }}

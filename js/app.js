@@ -104,6 +104,7 @@ const eventChecksBusy = new Set();
 let todos  = [];
 let transactions = [];
 let monthlyBudgets = {};
+let categoryBudgets = {},budgetDrafts={},budgetSaving=new Set();
 let monthlyBuyLists = {};
 let fixedExpenses = [];
 let cur = new Date();
@@ -197,6 +198,7 @@ function startRealtimeSync() {
       todos  = Array.isArray(data.todos)  ? data.todos  : [];
       transactions = Array.isArray(data.transactions) ? data.transactions : [];
       monthlyBudgets = data.monthlyBudgets && typeof data.monthlyBudgets === 'object' ? data.monthlyBudgets : {};
+      categoryBudgets = data.categoryBudgets && typeof data.categoryBudgets==='object' ? data.categoryBudgets : {};
       fixedExpenses = Array.isArray(data.fixedExpenses) ? data.fixedExpenses : [];
 
       buySlots = normalizeBuySlots(data);
@@ -204,7 +206,7 @@ function startRealtimeSync() {
       if (curBuySlot >= BUY_SLOT_COUNT) curBuySlot = 0;
     } else {
       events = []; todos = [];
-      transactions = []; monthlyBudgets = {}; fixedExpenses = [];
+      transactions = []; monthlyBudgets = {}; categoryBudgets = {}; fixedExpenses = [];
       buySlots = makeBuySlots();
     }
     render();
@@ -595,6 +597,7 @@ function saveMonthlyBudget() {
   if (amount) monthlyBudgets[key] = Math.round(amount);
   else delete monthlyBudgets[key];
   renderLedgerSummary();
+  renderLedgerStats();
   pushToFirebase();
 }
 
@@ -649,12 +652,45 @@ function renderLedgerStats() {
   document.getElementById('previousMonthComparison').textContent=previousTotal?`${comparison>0?'+':''}${comparison}%`:'비교 없음';
   document.getElementById('monthlyExpenseCount').textContent=`${entries.length}건`;
   const totals={};entries.forEach(entry=>{totals[entry.category]=(totals[entry.category]||0)+(Number(entry.amount)||0);});
-  const sorted=Object.entries(totals).sort((a,b)=>b[1]-a[1]);
-  document.getElementById('categoryBars').innerHTML=sorted.length?sorted.map(([category,amount])=>{
+  const key=currentMonthKey(),goal=Number(monthlyBudgets[key])||0;
+  const active=document.activeElement,focused=active?.closest('#categoryBars')?{id:active.id,start:active.selectionStart,end:active.selectionEnd}:null;
+  const totalInput=document.getElementById('statsBudgetInput');
+  if(document.activeElement!==totalInput)totalInput.value=budgetDrafts[key+'/total']??formatMoneyInputValue(goal||'');
+  document.getElementById('statsBudgetSummary').textContent=budgetUsage(total,goal);
+  document.getElementById('statsBudgetFill').style.width=`${goal?Math.min(total/goal*100,100):0}%`;
+  const sorted=Object.keys(TRANSACTION_CATS.expense).sort((a,b)=>(totals[b]||0)-(totals[a]||0));
+  document.getElementById('categoryBars').innerHTML=sorted.map(category=>{
+    const amount=totals[category]||0,target=Number(categoryBudgets[key]?.[category])||0;
     const cat=TRANSACTION_CATS.expense[category]||TRANSACTION_CATS.expense.etc;
-    const percent=total?Math.round(amount/total*100):0;
-    return `<div class="category-bar-row"><div class="category-bar-label">${cat.label}</div><div class="category-bar-track"><div class="category-bar-fill" style="width:${percent}%;background:${cat.color}"></div></div><div class="category-bar-value">${percent}% · ${formatWon(amount)}</div></div>`;
-  }).join(''):'<div class="panel-hint">이번 달 지출을 입력하면 카테고리 통계가 표시됩니다.</div>';
+    const percent=target?amount/target*100:0,value=budgetDrafts[key+'/'+category]??formatMoneyInputValue(target||'');
+    return `<div class="category-goal-row"><div class="category-goal-head"><strong>${cat.label}</strong><span>${formatWon(amount)}</span></div><div class="category-bar-track"><div class="category-bar-fill" style="width:${Math.min(percent,100)}%"></div></div><div class="category-goal-controls"><label for="categoryBudget_${category}">목표 금액</label><input id="categoryBudget_${category}" type="text" inputmode="numeric" value="${escapeHtml(value)}" placeholder="미설정" aria-label="${cat.label} 목표 금액" oninput="editBudgetDraft('${category}',this)"><span>원</span><button type="button" class="budget-save" onclick="saveStatsBudget('${category}')">저장</button></div><div class="panel-hint">${budgetUsage(amount,target)}</div></div>`;
+  }).join('');
+  if(focused){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});input.setSelectionRange(focused.start,focused.end);}}
+}
+function budgetUsage(amount,target){
+ if(!target)return `지출 ${formatWon(amount)} · 목표 미설정`;
+ const percent=Math.round(amount/target*1000)/10;
+ return `목표 ${formatWon(target)} · ${percent}% 소비 · ${formatWon(Math.abs(target-amount))} ${amount>target?'초과':'남음'}`;
+}
+function editBudgetDraft(category,input){formatMoneyTyping(input);budgetDrafts[currentMonthKey()+'/'+category]=input.value;}
+async function saveStatsBudget(category){
+ const key=currentMonthKey(),path=key+'/'+category,status=document.getElementById('statsBudgetStatus');
+ if(category!=='total'&&!Object.hasOwn(TRANSACTION_CATS.expense,category))return;
+ if(!canSync()){status.textContent='로그인과 서버 연결을 확인해 주세요.';return;}
+ if(budgetSaving.has(path))return;
+ const input=document.getElementById(category==='total'?'statsBudgetInput':'categoryBudget_'+category),amount=readMoneyInput(input);
+ if(!Number.isFinite(amount))return;
+ const epoch=authEpoch,value=amount?Math.round(amount):null,draft=input.value;
+ budgetSaving.add(path);status.textContent='저장 중…';
+ try{
+  await DATA_REF.child(category==='total'?'monthlyBudgets/'+key:'categoryBudgets/'+key+'/'+category).set(value);
+  if(epoch!==authEpoch||!canSync())return;
+  if(category==='total')monthlyBudgets[key]=value;else(categoryBudgets[key]||={})[category]=value;
+  if(budgetDrafts[path]===draft)delete budgetDrafts[path];
+  status.textContent=`${key} 목표 저장 완료`;
+  renderLedgerSummary();renderLedgerStats();
+ }catch(e){status.textContent='저장 실패 — 입력은 유지됩니다. 다시 저장해 주세요.';}
+ finally{budgetSaving.delete(path);}
 }
 
 function renderFixedExpenses() {

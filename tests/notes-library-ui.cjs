@@ -11,7 +11,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    window.allowed=true;window.authEpoch=1;window.fail=false;
    window.cloud={dateNotes:{'2026-11-07':{text:'기존 메모 원본'}},events:[{title:'keep'}]};
    Object.defineProperty(window,'localStorage',{value:{getItem(){return null},setItem(){},removeItem(){}}});
-   const ref={off(){},on(){},async update(v){Object.assign(cloud,v)},child(p){return {async transaction(fn){if(fail)throw Error('offline');const next=fn(structuredClone(cloud[p]??null));if(next!==undefined)cloud[p]=next;return {committed:next!==undefined,snapshot:{val:()=>structuredClone(cloud[p]??null)}};}}}};
+   const ref={off(){},on(){},async update(v){Object.assign(cloud,v)},child(p){return {async set(v){if(fail)throw Error('offline');const keys=p.split('/');let obj=cloud;for(const k of keys.slice(0,-1))obj=obj[k]||={};obj[keys.at(-1)]=v;},async transaction(fn){if(fail)throw Error('offline');const next=fn(structuredClone(cloud[p]??null));if(next!==undefined)cloud[p]=next;return {committed:next!==undefined,snapshot:{val:()=>structuredClone(cloud[p]??null)}};}}}};
    window.firebase={initializeApp(){},database(){return {ref(){return ref}}}};
    window.canSync=()=>allowed;window.startSecurity=()=>document.body.classList.remove('auth-locked');
   `});
@@ -148,6 +148,29 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.equal(ps.length,3);assert.ok(Math.abs(ps[1].y-ps[0].y-ps[0].h)<2);
   assert.equal(await page.locator('#libraryNoteBody b').textContent(),'첫 줄');
   assert.equal(await page.evaluate(()=>cleanNoteHtml('<p>첫 줄</p><p><br></p><p>셋째 줄</p>')),'<p>첫 줄</p><p><br></p><p>셋째 줄</p>');
+  await page.evaluate(()=>{libraryDraft=null;setViewMode('ledger');cur=new Date(2026,10,1);transactions=[{date:'2026-11-05',type:'expense',amount:60000,category:'food',repeat:'none'},{date:'2026-11-06',type:'income',amount:900000,category:'etc',repeat:'none'}];fixedExpenses=[];render()});
+  await page.locator('#statsBudgetInput').fill('100000');await page.evaluate(()=>saveStatsBudget('total'));
+  assert.match(await page.locator('#statsBudgetSummary').textContent(),/60% 소비/);
+  assert.equal(await page.evaluate(()=>cloud.monthlyBudgets['2026-11']),100000);
+  await page.locator('#categoryBudget_food').fill('50000');await page.evaluate(()=>saveStatsBudget('food'));
+  assert.match(await page.locator('.category-goal-row').filter({has:page.locator('#categoryBudget_food')}).textContent(),/120% 소비.*10,000원 초과/);
+  assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),50000);
+  await page.evaluate(()=>changeMonth(1));
+  assert.equal(await page.locator('#categoryBudget_food').inputValue(),'');
+  await page.locator('#categoryBudget_food').fill('200000');await page.evaluate(()=>saveStatsBudget('food'));
+  assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),50000);
+  await page.evaluate(()=>changeMonth(-1));
+  await page.locator('#categoryBudget_food').fill('70000');await page.evaluate(async()=>{fail=true;await saveStatsBudget('food');fail=false});
+  assert.match(await page.locator('#statsBudgetStatus').textContent(),/저장 실패/);
+  assert.equal(await page.locator('#categoryBudget_food').inputValue(),'70,000');
+  await page.locator('#categoryBudget_food').fill('0');await page.evaluate(()=>saveStatsBudget('food'));
+  assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),null);
+  for(const width of [1280,390,320])for(const theme of ['light','dark']){
+   await page.setViewportSize({width,height:950});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await page.waitForTimeout(350);
+   await page.locator('#ledgerStatsPanel').scrollIntoViewIfNeeded();
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(width===390)await page.screenshot({path:path.join(root,'tests','budget-goals-'+theme+'.png'),fullPage:true});
+  }
   assert.deepEqual(errors,[]);console.log('PASS: categories, CRUD, legacy preservation, sync conflict/offline/auth, search, mobile/desktop themes, calendar isolation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
