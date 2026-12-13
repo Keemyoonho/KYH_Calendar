@@ -8,7 +8,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.setContent(fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,''));
   await page.addStyleTag({content:fs.readFileSync(path.join(root,'css/styles.css'),'utf8')});
   await page.addScriptTag({content:`Object.defineProperty(window,'localStorage',{value:{getItem(){return null},setItem(){}}});window.firebase={initializeApp(){},database(){return {ref(){return {on(){},update(v){window.lastSync=v;return Promise.resolve()}}}}}};window.canSync=()=>true;window.startSecurity=()=>document.body.classList.remove('auth-locked');`});
-  await page.addScriptTag({content:fs.readFileSync(path.join(root,'js/app.js'),'utf8')});
+  await require('./load-app.cjs')(page);
+  await page.evaluate(()=>openBuyForm());
   const price=page.locator('#buyPrice');
   await price.pressSequentially('1234567');assert.equal(await price.inputValue(),'1,234,567');
   await price.evaluate(e=>e.setSelectionRange(3,3));await price.pressSequentially('9');
@@ -35,10 +36,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.locator('#fixedExpenseAmount').fill('99000');await page.locator('#fixedExpenseTitle').fill('테스트 고정비');
   await page.evaluate(()=>saveFixedExpense());
   assert.equal(await page.evaluate(()=>fixedExpenses[0].amount),99000);
-  await page.locator('#monthlyBudgetInput').fill('2500000');await page.locator('#monthlyBudgetInput').press('Tab');
+  await page.evaluate(()=>openBudget());
+  const budget=page.locator('#budgetFields input').first();await budget.fill('2500000');
+  assert.equal(await budget.inputValue(),'2,500,000');
+  await page.evaluate(()=>saveBudget());
   assert.equal(await page.evaluate(()=>monthlyBudgets[currentMonthKey()]),2500000);
-  assert.equal(await page.locator('#monthlyBudgetInput').inputValue(),'2,500,000');
-  await page.locator('#monthlyBudgetInput').fill('');await page.locator('#monthlyBudgetInput').press('Tab');
+  await page.evaluate(()=>openBudget());await budget.fill('');await page.evaluate(()=>saveBudget());
   assert.equal(await page.evaluate(()=>monthlyBudgets[currentMonthKey()]),undefined);
   assert.equal(await page.locator('#fixedExpenseDay').getAttribute('type'),'number');
   for(const width of [1280,390,320])for(const theme of ['light','dark']){

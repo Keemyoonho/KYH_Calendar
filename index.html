@@ -15,7 +15,8 @@
 <meta name="theme-color" content="#000000">
 <link rel="stylesheet" crossorigin="anonymous" referrerpolicy="no-referrer" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="preload" href="./assets/fonts/OldLondon.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="./css/styles.css?v=20261121-budget-goals">
+<link rel="stylesheet" href="./css/styles.css?v=20261213-2">
+<link rel="stylesheet" href="./css/features.css?v=20261213-2">
 <script src="./js/theme.js?v=20260816"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -35,10 +36,12 @@
   <div class="sync-bar">
     <div class="sync-status">
       <div class="sync-dot" id="syncDot"></div>
-      <span id="syncMsg">Firebase 연결 중...</span>
+      <span id="syncMsg" role="status">Firebase 연결 중...</span>
     </div>
     <div style="display:flex;align-items:center;gap:10px">
+      <button id="resolveChanges" class="btn-sync" hidden onclick="describeConflict()">충돌 확인</button>
       <span class="sync-time" id="syncTime"></span>
+      <button class="btn-sync" type="button" onclick="byId('backupDialog').showModal()">백업</button>
       <button class="btn-sync" type="button" onclick="logoutCalendar()">로그아웃</button>
       <button class="btn-sync" onclick="manualRefresh()">&#8635; 새로고침</button>
     </div>
@@ -66,9 +69,10 @@
       </div>
     </div>
     <div class="nav-wrap">
-      <button class="nav-btn" onclick="changeMonth(-1)">&#8592;</button>
+      <button class="nav-btn today-jump" onclick="goToday()">오늘</button>
+      <button class="nav-btn" aria-label="지난달" onclick="changeMonth(-1)">&#8592;</button>
       <div class="month-label" id="monthLabel"></div>
-      <button class="nav-btn" onclick="changeMonth(1)">&#8594;</button>
+      <button class="nav-btn" aria-label="다음 달" onclick="changeMonth(1)">&#8594;</button>
       <button class="theme-toggle" id="themeToggle" type="button" onclick="toggleTheme()" aria-label="다크 모드로 전환" title="다크 모드로 전환">&#127769;</button>
     </div>
   </div>
@@ -101,6 +105,35 @@
   </section>
 
 
+  <section id="scheduleTools" aria-label="일정 도구">
+    <div class="tools-nav">
+      <button class="tool-toggle" aria-controls="searchPanel" aria-expanded="false" onclick="toggleTools('searchPanel')"><svg viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l5 5"/></svg>일정 검색</button>
+      <button class="tool-toggle" aria-controls="studyPanel" aria-expanded="false" onclick="toggleTools('studyPanel')"><svg viewBox="0 0 20 20"><circle cx="10" cy="11" r="7"/><path d="M7 1h6M10 1v3M10 11l3-3"/></svg>학업·집중<span id="clockBadge"></span></button>
+      <button class="tool-toggle" aria-controls="ratePanel" aria-expanded="false" onclick="toggleTools('ratePanel')"><svg viewBox="0 0 20 20"><path d="M3 16v-5M9 16V4M15 16V8"/></svg>수행률</button>
+      <button class="tool-toggle" aria-controls="linksPanel" aria-expanded="false" onclick="toggleTools('linksPanel')"><svg viewBox="0 0 20 20"><path d="M8 6l3-3a4 4 0 0 1 6 6l-3 3M12 14l-3 3a4 4 0 0 1-6-6l3-3M7 13l6-6"/></svg>빠른 링크</button>
+    </div>
+    <div hidden class="tool-panel" id="searchPanel">
+      <input type="search" id="searchTerm" placeholder="일정 제목, 과목, 메모 검색" aria-label="일정 검색" oninput="renderSearch()">
+      <div id="searchResults" class="tool-list"></div>
+    </div>
+    <div hidden class="tool-panel" id="studyPanel">
+      <div class="study-columns">
+        <div><div class="line"><select id="subjectFilter" onchange="renderStudy()" aria-label="과목 필터"></select><button class="chip" onclick="addSchoolEvent()">＋ 학업 일정</button></div>
+          <div id="studyTasks" class="tool-list"></div>
+        </div>
+        <div><div class="line"><input id="clockSubject" list="subjects" placeholder="공부할 과목" aria-label="집중 과목" maxlength="50"><output id="clockTime">00:00:00</output></div>
+          <div class="clock-actions"><button class="chip primary" id="clockToggle" onclick="toggleClock()">시작</button><button id="clockFinish" class="chip" onclick="finishClock()" disabled>종료 및 기록</button></div>
+          <strong id="studyMonth"></strong><div class="tool-list" id="studyTotals"></div>
+        </div>
+      </div>
+    </div>
+    <div hidden class="tool-panel" id="ratePanel"><strong>반복 일정 수행률</strong> · 선택한 달에서 오늘까지의 회차 기준<div class="tool-list" id="rateRows"></div></div>
+    <div hidden class="tool-panel" id="linksPanel">
+      <div id="linkList"></div><form class="link-form" onsubmit="event.preventDefault();addQuickLink()">
+        <input id="linkName" placeholder="이름" aria-label="링크 이름" maxlength="40" required><input id="linkUrl" type="url" placeholder="https://" aria-label="웹 주소" required><button class="chip" type="submit">＋ 추가</button>
+      </form>
+    </div>
+  </section>
   <div class="important-strip" id="importantStrip" aria-label="중요 일정"></div>
 
   <div class="legend" id="scheduleLegend">
@@ -134,10 +167,7 @@
       </div>
       <div class="summary-card">
         <div class="summary-label">월 지출 예산</div>
-        <div class="budget-row">
-          <input class="budget-input" id="monthlyBudgetInput" type="text" data-money inputmode="numeric" placeholder="예산 입력" onchange="saveMonthlyBudget()" />
-          <button class="budget-save" type="button" onclick="saveMonthlyBudget()">저장</button>
-        </div>
+        <button id="budgetDisplay" type="button" onclick="openBudget()" aria-label="월 지출 예산 설정"></button>
         <div class="budget-progress"><div class="budget-progress-bar" id="budgetProgressBar"></div></div>
         <div class="budget-caption" id="budgetCaption">예산을 설정해 주세요</div>
       </div>
@@ -156,17 +186,20 @@
     <aside class="notes-sidebar" aria-label="메모 카테고리">
       <div class="notes-sidebar-title">내 카테고리</div>
       <div id="noteCategories"></div>
+      <button class="notes-folder" id="trashButton" onclick="selectNoteCategory('trash')">휴지통</button>
       <form class="notes-category-add" onsubmit="event.preventDefault();addNoteCategory()"><input id="newNoteCategory" maxlength="60" placeholder="새 카테고리" aria-label="새 카테고리 이름"><button type="submit" aria-label="카테고리 추가">＋</button></form>
     </aside>
     <div class="notes-workspace">
-      <div class="notes-toolbar"><div><h2 id="notesCategoryTitle">모든 메모</h2><span id="notesCount"></span></div><button class="todo-add-btn" type="button" onclick="newLibraryNote()">＋ 새 메모</button></div>
+      <div class="notes-toolbar"><div><h2 id="notesCategoryTitle">모든 메모</h2><span id="notesCount"></span></div><button class="todo-add-btn" type="button" id="newNote" onclick="newLibraryNote()">＋ 새 메모</button></div>
       <div class="notes-controls"><input id="notesSearch" type="search" placeholder="메모 검색" aria-label="메모 검색" oninput="renderNoteCards()"><div id="noteCategoryActions"></div></div>
+      <div id="localDrafts"></div>
       <p id="notesStatus" role="status"></p>
       <div class="notes-card-grid" id="notesBody"></div>
       <section id="noteReader" hidden aria-label="메모 읽기">
-        <div class="notes-reader-actions"><button type="button" onclick="closeLibraryNote()">← 목록</button><button class="todo-add-btn" type="button" onclick="editViewedNote()">수정</button></div>
+        <div class="notes-reader-actions"><button type="button" onclick="closeLibraryNote()">← 목록</button><button id="notePin" onclick="pinNote()">상단 고정</button><button class="todo-add-btn" type="button" onclick="editViewedNote()">수정</button></div>
         <h2 id="noteReaderTitle" tabindex="-1"></h2>
         <div id="noteReaderMeta"></div>
+        <div class="line find-note"><input type="search" id="readerQuery" placeholder="본문에서 찾기" aria-label="본문에서 찾기" oninput="searchReader()" onkeydown="if(event.key==='Enter')nextHit()"><span id="hitCount"></span><button class="chip" onclick="nextHit()">다음</button></div>
         <div id="noteReaderBody"></div>
       </section>
       <section id="noteEditor" hidden aria-label="메모 편집">
@@ -179,6 +212,7 @@
           <button type="button" data-note-command="underline" onclick="formatLibraryNote('underline')" title="밑줄 (Ctrl+U)" aria-label="밑줄"><u>U</u></button>
           <button type="button" data-note-command="strikeThrough" onclick="formatLibraryNote('strikeThrough')" title="취소선" aria-label="취소선"><s>ab</s></button>
           <button type="button" data-note-command="insertUnorderedList" onclick="formatLibraryNote('insertUnorderedList')" title="글머리표" aria-label="글머리표">☷</button>
+          <button type="button" onclick="insertCheckbox()" aria-label="체크박스 넣기" title="체크박스 넣기">☑</button>
           <button type="button" onclick="chooseNoteImage()" title="이미지 삽입" aria-label="이미지 삽입">▧</button>
         </div>
         <input id="noteImageFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange="insertNoteImage(this.files[0]);this.value=''">
@@ -196,20 +230,16 @@
 
 
   <section class="feature-panel ledger-extra" id="ledgerStatsPanel">
-    <div class="panel-head"><div><div class="panel-title">&#128202; 월간 지출 통계</div><div class="panel-hint">반복 지출과 고정비를 포함한 이번 달 분석</div></div></div>
+    <div class="panel-head"><div><div class="panel-title">&#128202; 월간 지출 통계</div><div class="panel-hint">반복 지출과 고정비를 포함한 월 전체 기준</div></div><button class="panel-add-btn" onclick="openBudget()">목표 설정</button></div>
     <div class="stats-overview">
       <div class="stats-metric"><span>하루 평균 지출</span><strong id="averageDailyExpense">0원</strong></div>
       <div class="stats-metric"><span>지난달 대비</span><strong id="previousMonthComparison">0%</strong></div>
       <div class="stats-metric"><span>이번 달 지출 건수</span><strong id="monthlyExpenseCount">0건</strong></div>
+      <div class="stats-metric"><span id="dailyLabel">하루 사용 가능</span><strong id="dailyAllowance">—</strong></div>
     </div>
-    <div class="stats-budget-total">
-      <div class="category-goal-controls"><label for="statsBudgetInput">이 달 전체 목표</label><input id="statsBudgetInput" type="text" inputmode="numeric" placeholder="목표 금액" oninput="editBudgetDraft('total',this)"><span>원</span><button class="budget-save" type="button" onclick="saveStatsBudget('total')">저장</button></div>
-      <div class="category-bar-track"><div class="category-bar-fill" id="statsBudgetFill"></div></div>
-      <p id="statsBudgetSummary"></p>
-      <div class="panel-hint">상단 월 지출 예산과 같은 금액입니다. 카테고리별 목표는 별도로 설정하며, 빈칸 또는 0으로 저장하면 해제됩니다.</div>
-    </div>
-    <p id="statsBudgetStatus" role="status"></p>
     <div class="category-bars" id="categoryBars"></div>
+    <details class="report"><summary>최근 6개월 지출 추이</summary><div id="spendTrend"></div></details>
+    <details class="report"><summary>남은 할부 <strong id="installmentTotal"></strong></summary><p class="panel-hint">오늘 이후로 예정된 할부 내역</p><div id="installmentPlans"></div></details>
   </section>
 
   <section class="feature-panel ledger-extra" id="fixedExpensePanel">
@@ -237,13 +267,16 @@
       <div class="memo-sub">
         <div class="buy-slot-head">
           <span style="font-size:0.78rem;font-weight:700;flex-shrink:0">&#128722;</span>
-          <input class="buy-slot-title" id="buySlotTitle" placeholder="Buy list 제목 (선택)" oninput="saveBuySlotTitle()" />
+          <button id="buyChoose" aria-expanded="false" aria-controls="buyMenu" onclick="toggleBuyMenu()">구매 리스트 ▾</button>
           <div class="buy-slot-nav">
             <button class="buy-slot-nav-btn" id="buySlotPrev" onclick="changeBuySlot(-1)">&#9664;</button>
             <span class="buy-slot-indicator" id="buySlotIndicator">1 / 20</span>
             <button class="buy-slot-nav-btn" id="buySlotNext" onclick="changeBuySlot(1)">&#9654;</button>
           </div>
         </div>
+        <div id="buyMenu" hidden></div>
+        <input class="buy-slot-title" id="buySlotTitle" aria-label="목록 이름 변경" placeholder="목록 이름 변경" oninput="saveBuySlotTitle()" hidden>
+        <div id="buyCost"></div>
         <ul class="todo-list" id="buyList"></ul>
         <p id="buyMonthStatus" role="status" aria-live="polite"></p>
         <button class="buy-add-btn" id="buyOpenButton" type="button" aria-expanded="false" aria-controls="buyForm" onclick="openBuyForm()">＋ 추가</button>
@@ -256,7 +289,7 @@
           <button class="buy-add-btn" id="buySaveButton" type="button" onclick="addBuy()">추가</button>
           <button class="goal-edit" id="buyCancelEdit" type="button" onclick="cancelBuyEdit()">취소</button>
         </div>
-        <div class="buy-slot-dots" id="buySlotDots"></div>
+        
       </div>
     </div>
   </div>
@@ -269,6 +302,11 @@
     <p class="repeat-note" id="evtScopeNote" role="status"></p>
     <label>제목</label><input type="text" id="evtTitle" placeholder="일정 제목 입력" />
     <label>날짜</label><input type="date" id="evtDate" />
+    <div class="check-row" id="evtDdayRow"><input id="evtDday" type="checkbox"><label for="evtDday">D-Day 표시 · 마감일 우선</label></div>
+    <div class="repeat-row">
+      <div><label for="evtSubject">과목 (선택)</label><input id="evtSubject" type="text" list="subjects" maxlength="50" placeholder="과목명"><datalist id="subjects"></datalist></div>
+      <div><label for="evtTask">학업 유형</label><select id="evtTask"><option value="">선택 안 함</option><option>과제</option><option>시험</option><option>실험 보고서</option><option>수업</option></select></div>
+    </div>
     <label>카테고리</label>
     <select id="evtCat">
       <option value="school">&#127979; 학교 관련</option>
@@ -402,9 +440,44 @@
   </div>
 </div>
 
-<script src="./js/diary.js?v=20261107-buy-rows"></script>
-<script src="./js/notes.js?v=20261114-paste-spacing"></script>
-<script src="./js/security.js?v=20261010-date-notes"></script>
-<script src="./js/app.js?v=20261121-budget-goals"></script>
+<dialog id="seriesDialog" class="sheet" aria-labelledby="seriesTitle">
+  <h2 id="seriesTitle"></h2><p id="seriesItem"></p>
+  <button onclick="actOnSeries('one')">이번 회차만</button>
+  <button onclick="actOnSeries('future')">이 회차부터 이후 모두</button>
+  <button onclick="actOnSeries('all')">과거 포함 전체 회차</button>
+  <button onclick="byId('seriesDialog').close()">취소</button>
+</dialog>
+<dialog id="budgetDialog" class="sheet" aria-labelledby="budgetTitle">
+  <div class="line"><h2 id="budgetTitle"></h2><button onclick="copyBudget()">지난달 불러오기</button></div>
+  <div id="budgetFields"></div>
+  <p id="budgetHint" role="status"></p>
+  <div class="sheet-actions"><button onclick="byId('budgetDialog').close()">취소</button><button class="primary" onclick="saveBudget()">저장</button></div>
+</dialog>
+<dialog id="backupDialog" class="sheet" aria-label="기록 백업과 복원">
+  <h2>기록 백업과 복원</h2>
+  <p>일정, 가계부, 메모와 이미지, 학업 기록 등 서버에 저장된 전체 기록을 담습니다. 파일은 암호화되지 않으니 안전한 곳에 보관하세요.</p>
+  <fieldset id="backupActions">
+    <button class="primary" onclick="manageBackup()">백업 파일 내려받기</button>
+    <button onclick="byId('backupFile').click()">백업에서 복원</button>
+    <input id="backupFile" type="file" hidden accept=".json,application/json" onchange="if(this.files[0])manageBackup(this.files[0])">
+  </fieldset>
+  <p role="status" id="backupStatus"></p>
+  <button onclick="byId('backupDialog').close()">닫기</button>
+</dialog>
+<dialog id="syncDialog" class="sheet" aria-label="동기화 충돌">
+  <h2>다른 기기에서도 수정했습니다</h2><p id="syncDiff"></p>
+  <button onclick="resolvePending(true)">이 기기의 수정 적용</button><button onclick="resolvePending(false)">서버 기록 유지</button>
+  <button onclick="byId('syncDialog').close()">나중에 결정</button>
+</dialog>
+
+<script src="./js/sync.js?v=20261213-2"></script>
+<script src="./js/backup.js?v=20261213-2"></script>
+<script src="./js/notes.js?v=20261213-2"></script>
+<script src="./js/security.js?v=20261213-2"></script>
+<script src="./js/schedule.js?v=20261213-2"></script>
+<script src="./js/study.js?v=20261213-2"></script>
+<script src="./js/ledger.js?v=20261213-2"></script>
+<script src="./js/shopping.js?v=20261213-2"></script>
+<script src="./js/app.js?v=20261213-2"></script>
 </body>
 </html>

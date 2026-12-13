@@ -14,9 +14,16 @@ function cleanNoteHtml(value){
    parent.appendChild(document.createTextNode(node.textContent.replace(/\r\n?/g,'\n')));return;
   }
   if(node.nodeType!==1)return;
+  if(node.tagName==='INPUT'&&node.type==='checkbox'){
+    const input=document.createElement('input');input.type='checkbox';input.checked=node.hasAttribute('checked');
+    input.toggleAttribute('checked',input.checked);input.setAttribute('contenteditable','false');parent.appendChild(input);return;
+  }
   if(['SCRIPT','STYLE','IFRAME','OBJECT','SVG','MATH','FORM','INPUT','BUTTON','VIDEO','AUDIO'].includes(node.tagName))return;
   if(node.tagName==='IMG'){
-   const src=node.getAttribute('src')||'';
+   const src=node.getAttribute('src')||'',asset=node.getAttribute('data-asset');
+   if(!src&&/^img_[a-f0-9]{64}$/.test(asset)){
+     const image=document.createElement('img');image.dataset.asset=asset;image.alt='첨부 이미지';parent.appendChild(image);return;
+   }
    if(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src)&&src.length<700000){const img=document.createElement('img');img.src=src;img.alt=(node.getAttribute('alt')||'첨부 이미지').slice(0,200);parent.appendChild(img);}return;
   }
   let target=parent;
@@ -75,14 +82,19 @@ function renderNoteReader(){
  if(!note){viewedNoteId='';setNoteSurface('list');return;}
  document.getElementById('noteReaderTitle').textContent=note.title||'제목 없는 메모';
  document.getElementById('noteReaderMeta').textContent=libraryCategories()[noteCategoryOf(note)];
- document.getElementById('noteReaderBody').innerHTML=noteRichHtml(note)||'내용 없음';
+ byId('notePin').textContent=note.pinned?'고정 해제':'상단 고정';
+ const body=byId('noteReaderBody');
+ if(body.dataset.id!==viewedNoteId||body.dataset.rev!==String(note.updatedAt)||body.dataset.query!==byId('readerQuery').value){
+   body.dataset.rev=String(note.updatedAt);body.dataset.id=viewedNoteId;
+   searchReader();
+ }
 }
-function editViewedNote(){if(viewedNoteId)openLibraryNote(viewedNoteId,true);}
+function editViewedNote(){if(viewedNoteId)return openLibraryNote(viewedNoteId,true);}
 const safeNoteKey=k=>/^[a-zA-Z0-9_-]+$/.test(k);
 const noteClone=v=>JSON.parse(JSON.stringify(v??null));
 function receiveNoteLibrary(data){noteLibrary=data.noteLibrary&&typeof data.noteLibrary==='object'?data.noteLibrary:{categories:{},notes:{}};}
 function hasLibraryDraft(){return libraryBusy||!!libraryDraft?.dirty;}
-function libraryCategories(){return {...Object.fromEntries(Object.entries(noteLibrary.categories||{}).filter(([id,c])=>safeNoteKey(id)&&!['all','legacy','uncategorized'].includes(id)&&typeof c?.name==='string').sort((a,b)=>Number(!!b[1].pinned)-Number(!!a[1].pinned)||(a[1].createdAt||0)-(b[1].createdAt||0)).map(([id,c])=>[id,c.name])),uncategorized:'미분류'};}
+function libraryCategories(){return {...Object.fromEntries(Object.entries(noteLibrary.categories||{}).filter(([id,c])=>safeNoteKey(id)&&!['all','legacy','uncategorized','trash'].includes(id)&&typeof c?.name==='string').sort((a,b)=>Number(!!b[1].pinned)-Number(!!a[1].pinned)||(a[1].createdAt||0)-(b[1].createdAt||0)).map(([id,c])=>[id,c.name])),uncategorized:'미분류'};}
 function libraryNotes(){
  const result={};
  for(const [date,n] of Object.entries(dateNotes))if(isSafeCalendarDate(date)&&noteText(n))result['date_'+date]={title:date+' 메모',text:noteText(n),category:'legacy',updatedAt:n.updatedAt||0};
@@ -94,9 +106,12 @@ function editorStatus(message){document.getElementById('noteEditorStatus').textC
 function noteCategoryOf(n){return Object.hasOwn(libraryCategories(),n.category)?n.category:'uncategorized';}
 function renderNotesPanel(){
  const categories=libraryCategories(),notes=Object.values(libraryNotes());
- if(activeNoteCategory!=='all'&&!Object.hasOwn(categories,activeNoteCategory))activeNoteCategory='all';
+ byId('trashButton').textContent='휴지통 · '+trashNotes().length;
+ byId('trashButton').setAttribute('aria-pressed',String(activeNoteCategory==='trash'));
+ byId('newNote').hidden=activeNoteCategory==='trash';
+ if(activeNoteCategory!=='trash'&&activeNoteCategory!=='all'&&!Object.hasOwn(categories,activeNoteCategory))activeNoteCategory='all';
  document.getElementById('noteCategories').innerHTML=Object.entries({all:'모든 메모',...categories}).map(([id,name])=>`<button type="button" class="notes-folder ${activeNoteCategory===id?'selected':''}" onclick="selectNoteCategory('${id}')" aria-pressed="${activeNoteCategory===id}"><span>${noteLibrary.categories?.[id]?.pinned?'📌':'▱'} ${escapeHtml(name)}</span><small>${id==='all'?notes.length:notes.filter(n=>noteCategoryOf(n)===id).length}</small></button>`).join('');
- document.getElementById('notesCategoryTitle').textContent=activeNoteCategory==='all'?'모든 메모':categories[activeNoteCategory];
+ document.getElementById('notesCategoryTitle').textContent=activeNoteCategory==='all'?'모든 메모':activeNoteCategory==='trash'?'휴지통':categories[activeNoteCategory];
  document.getElementById('noteCategoryActions').innerHTML=Object.hasOwn(noteLibrary.categories||{},activeNoteCategory)?`<button type="button" onclick="pinNoteCategory()">${noteLibrary.categories[activeNoteCategory].pinned?'📌 고정 해제':'상단 고정'}</button><button type="button" onclick="renameNoteCategory()">이름 수정</button><button type="button" onclick="deleteNoteCategory()">카테고리 삭제</button>`:'';
  renderNoteCards();
  // Background sync never replaces an in-progress editor.
@@ -105,68 +120,55 @@ function renderNotesPanel(){
 }
 function renderNoteCards(){
  const query=document.getElementById('notesSearch').value.trim().toLocaleLowerCase();
- const entries=Object.entries(libraryNotes()).filter(([,n])=>(activeNoteCategory==='all'||noteCategoryOf(n)===activeNoteCategory)&&`${n.title||''} ${n.text||''}`.toLocaleLowerCase().includes(query)).sort((a,b)=>(Number(b[1].updatedAt)||0)-(Number(a[1].updatedAt)||0));
+ if(activeNoteCategory==='trash'){renderTrash(query);return;}
+ const entries=Object.entries(libraryNotes()).filter(([,n])=>(activeNoteCategory==='all'||noteCategoryOf(n)===activeNoteCategory)&&`${n.title||''} ${n.text||''}`.toLocaleLowerCase().includes(query)).sort((a,b)=>Number(!!b[1].pinned)-Number(!!a[1].pinned)||(Number(b[1].updatedAt)||0)-(Number(a[1].updatedAt)||0));
  document.getElementById('notesCount').textContent=`${entries.length}개의 메모`;
- document.getElementById('notesBody').innerHTML=entries.map(([id,n])=>`<button class="note-card" type="button" onclick="openLibraryNote('${id}')"><div class="note-card-paper"><strong>${escapeHtml(n.title||'제목 없는 메모')}</strong><p>${escapeHtml(n.text||'내용 없음')}</p></div><div class="note-card-caption"><strong>${escapeHtml(n.title||'제목 없는 메모')}</strong><small>${escapeHtml(libraryCategories()[noteCategoryOf(n)])}${Number(n.updatedAt)>0?' · '+new Date(n.updatedAt).toLocaleDateString('ko-KR'):''}</small></div></button>`).join('')||'<div class="notes-empty">'+(query?'검색 결과가 없습니다.':'아직 메모가 없습니다.<br>새 메모를 추가해 보세요.')+'</div>';
+ document.getElementById('notesBody').innerHTML=entries.map(([id,n])=>`<button class="note-card" type="button" onclick="openLibraryNote('${id}')"><div class="note-card-paper"><strong>${n.pinned?'📌 ':''}${escapeHtml(n.title||'제목 없는 메모')}</strong><p>${escapeHtml(n.text||'내용 없음')}</p></div><div class="note-card-caption"><strong>${escapeHtml(n.title||'제목 없는 메모')}</strong><small>${escapeHtml(libraryCategories()[noteCategoryOf(n)])}${Number(n.updatedAt)>0?' · '+new Date(n.updatedAt).toLocaleDateString('ko-KR'):''}</small></div></button>`).join('')||'<div class="notes-empty">'+(query?'검색 결과가 없습니다.':'아직 메모가 없습니다.<br>새 메모를 추가해 보세요.')+'</div>';
 }
 function selectNoteCategory(id){if(!canLeaveLibraryNote())return;libraryDraft=null;viewedNoteId='';setNoteSurface('list');activeNoteCategory=id;renderNotesPanel();}
 function uniqueNoteId(prefix){return prefix+'_'+Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');}
-async function transactNoteLibrary(change){
- if(libraryBusy)return false;
- if(!canSync()){libraryStatus('로그인과 서버 연결을 확인해 주세요.');return false;}
- const epoch=authEpoch;libraryBusy=true;libraryStatus('저장 중…');document.getElementById('noteEditor').inert=true;
- try{
-  const result=await DATA_REF.child('noteLibrary').transaction(current=>{
-   if(!canSync()||epoch!==authEpoch)return;
-   const next=noteClone(current)||{};next.categories||={};next.notes||={};
-   return change(next)?next:undefined;
-  },undefined,false);
-  if(epoch!==authEpoch||!canSync())return false;
-  receiveNoteLibrary({noteLibrary:result.snapshot.val()});
-  libraryStatus(result.committed?'서버 저장 완료 ✓':'다른 기기에서 변경되었습니다. 저장본을 확인한 뒤 다시 시도해 주세요.');
-  return result.committed;
- }catch(e){libraryStatus('저장 실패 — 입력은 유지됩니다. 연결 확인 후 다시 저장해 주세요.');return false;}
- finally{libraryBusy=false;document.getElementById('noteEditor').inert=false;if(epoch===authEpoch&&canSync())renderNotesPanel();}
-}
 async function addNoteCategory(){
  const input=document.getElementById('newNoteCategory'),name=input.value.trim();if(!name||name.length>60)return;
  const id=uniqueNoteId('cat'),createdAt=Date.now();
- if(await transactNoteLibrary(lib=>{lib.categories[id]={name,createdAt,pinned:false};return true;})){input.value='';selectNoteCategory(id);}
+ if(await writeNoteRecord('categories',id,null,{name,createdAt,pinned:false})){input.value='';selectNoteCategory(id);}
 }
 async function pinNoteCategory(){
  const id=activeNoteCategory,base=noteLibrary.categories?.[id];if(!base)return;const pinned=!base.pinned;
- await transactNoteLibrary(lib=>{if(!lib.categories[id])return false;lib.categories[id].pinned=pinned;return true;});
-}
-let deletingScheduleMemos=false;
-async function purgeScheduleMemos(data){
- if(!canSync()||deletingScheduleMemos)return;
- try{localStorage.removeItem('yoonho_slots');localStorage.removeItem('yoonho_quickMemo');}catch(e){}
- if(!Object.hasOwn(data||{},'slots')&&!Object.hasOwn(data||{},'quickMemo'))return;
- deletingScheduleMemos=true;
- try{await DATA_REF.update({slots:null,quickMemo:null});}
- catch(e){setSyncStatus('err','기존 일정 메모 삭제 실패 — 새로고침해 다시 시도해 주세요.');}
- finally{deletingScheduleMemos=false;}
+ await writeNoteRecord('categories',id,base,{...base,pinned});
 }
 async function renameNoteCategory(){
  const id=activeNoteCategory,base=noteClone(noteLibrary.categories?.[id]);if(!base)return;
  const name=prompt('카테고리 이름',base.name)?.trim();if(!name||name.length>60)return;
- await transactNoteLibrary(lib=>{if(lib.categories[id]?.name!==base.name)return false;lib.categories[id]={...lib.categories[id],name};return true;});
+ await writeNoteRecord('categories',id,base,{...base,name});
 }
 async function deleteNoteCategory(){
  const id=activeNoteCategory,base=noteClone(noteLibrary.categories?.[id]);if(!base||!confirm('카테고리를 삭제할까요? 포함된 메모는 미분류로 이동합니다.'))return;
- await transactNoteLibrary(lib=>{if(lib.categories[id]?.name!==base.name)return false;delete lib.categories[id];for(const n of Object.values(lib.notes))if(n.category===id)n.category='uncategorized';return true;});
+ await writeNoteRecord('categories',id,base,null);
 }
-function canLeaveLibraryNote(){return !libraryBusy&&(!libraryDraft?.dirty||confirm('저장하지 않은 입력을 버릴까요?'));}
+function canLeaveLibraryNote(){
+ if(libraryBusy)return false;
+ if(!libraryDraft?.dirty)return true;
+ if(!confirm('저장하지 않은 입력과 이 기기의 임시 저장본을 버릴까요?'))return false;
+ clearDraft();return true;
+}
 function newLibraryNote(){
  if(!canLeaveLibraryNote())return;
  libraryDraft={id:uniqueNoteId('note'),base:null,title:'',text:'',category:activeNoteCategory==='all'?'uncategorized':activeNoteCategory,dirty:false};showLibraryEditor();
 }
-function openLibraryNote(id,editing=false){
+async function openLibraryNote(id,editing=false){
  if(!safeNoteKey(id)||!canLeaveLibraryNote())return;
  const n=libraryNotes()[id];if(!n)return;
  viewedNoteId=id;
- if(!editing){libraryDraft=null;setNoteSurface('read');renderNoteReader();document.getElementById('noteReaderTitle').focus({preventScroll:true});document.getElementById('noteReader').scrollIntoView({block:'nearest'});return;}
- libraryDraft={id,base:noteClone(noteLibrary.notes?.[id]),title:n.title||'',text:n.text||'',html:noteRichHtml(n),category:noteCategoryOf(n),dirty:false};showLibraryEditor();
+ if(!editing){byId('readerQuery').value='';libraryDraft=null;setNoteSurface('read');renderNoteReader();document.getElementById('noteReaderTitle').focus({preventScroll:true});document.getElementById('noteReader').scrollIntoView({block:'nearest'});return;}
+ const base=noteClone(noteLibrary.notes?.[id]);
+ const host=document.createElement('div');host.innerHTML=noteRichHtml(n);
+ if(host.querySelector('img[data-asset]')){
+   const epoch=authEpoch;libraryStatus('이미지 불러오는 중…');
+   if(!await hydrateImages(host,id)){libraryStatus('이미지를 불러올 수 없습니다. 연결을 확인해 주세요.');return;}
+   if(epoch!==authEpoch||viewedNoteId!==id||libraryDraft||!canSync())return;
+   libraryStatus('');
+ }
+ libraryDraft={id,base,title:n.title||'',text:n.text||'',html:host.innerHTML,category:noteCategoryOf(n),dirty:false};showLibraryEditor();
 }
 function updateNoteCategoryOptions(){
  const select=document.getElementById('libraryNoteCategory'),category=libraryDraft.category;
@@ -180,20 +182,186 @@ function showLibraryEditor(){
  document.getElementById('libraryNoteBody').innerHTML=noteRichHtml(libraryDraft);noteSelection=null;
  editorStatus('');document.getElementById('noteEditor').scrollIntoView({block:'nearest'});document.getElementById('libraryNoteTitle').focus({preventScroll:true});
 }
-function editLibraryNote(){if(!libraryDraft||libraryBusy)return;Object.assign(libraryDraft,{title:document.getElementById('libraryNoteTitle').value,text:document.getElementById('libraryNoteBody').innerText,html:cleanNoteHtml(document.getElementById('libraryNoteBody').innerHTML),category:document.getElementById('libraryNoteCategory').value,dirty:true});editorStatus('미저장');}
-function closeLibraryNote(){if(!canLeaveLibraryNote())return;libraryDraft=null;viewedNoteId='';setNoteSurface('list');}
+function editLibraryNote(){if(!libraryDraft||libraryBusy)return;Object.assign(libraryDraft,{title:document.getElementById('libraryNoteTitle').value,text:document.getElementById('libraryNoteBody').innerText,html:cleanNoteHtml(document.getElementById('libraryNoteBody').innerHTML),category:document.getElementById('libraryNoteCategory').value,dirty:true});editorStatus('임시 저장 중…');clearTimeout(draftTimer);draftTimer=setTimeout(persistDraft,300);}
+function closeLibraryNote(){if(!canLeaveLibraryNote())return;libraryDraft=null;viewedNoteId='';setNoteSurface('list');byId('noteReaderBody').replaceChildren();delete byId('noteReaderBody').dataset.id;}
 function reloadLibraryNote(){if(!libraryDraft||!canLeaveLibraryNote())return;const id=libraryDraft.id;libraryDraft=null;if(libraryNotes()[id])openLibraryNote(id,true);else{document.getElementById('noteEditor').hidden=true;libraryStatus('저장된 메모가 없습니다.');}}
-function sameLibraryNote(a,b){if(!a||!b)return (a??null)===(b??null);return [...new Set([...Object.keys(a),...Object.keys(b)])].every(k=>a[k]===b[k]);}
 async function saveLibraryNote(){
- if(!libraryDraft||libraryBusy)return;editLibraryNote();const draft=noteClone(libraryDraft);
+ if(!libraryDraft||libraryBusy)return;editLibraryNote();persistDraft();const draft=noteClone(libraryDraft);
  if(!draft.title.trim()&&!draft.text.trim()&&!draft.html.includes('<img ')){editorStatus('제목 또는 내용을 입력해 주세요.');return;}
  if(draft.title.length>150||draft.text.length>20000){editorStatus('본문은 최대 20,000자까지 저장할 수 있습니다.');return;}
  if(draft.html.length>2*1024*1024){editorStatus('이미지를 포함한 메모 크기가 2MB를 넘습니다. 이미지를 줄여 주세요.');return;}
- const record={title:draft.title.trim(),text:draft.text,html:draft.html,category:draft.category,updatedAt:Date.now()};
- const saved=await transactNoteLibrary(lib=>{if(!sameLibraryNote(lib.notes[draft.id],draft.base))return false;if(!['uncategorized','legacy'].includes(record.category)&&!lib.categories[record.category])record.category='uncategorized';lib.notes[draft.id]=record;return true;});
- if(saved&&libraryDraft?.id===draft.id){libraryDraft.base=noteClone(record);libraryDraft.dirty=false;editorStatus('서버 저장 완료 ✓');}else editorStatus('저장되지 않았습니다. 위 안내를 확인해 주세요.');
+ const record={pinned:!!draft.base?.pinned,title:draft.title.trim(),text:draft.text,html:draft.html,category:draft.category,updatedAt:Date.now()};
+ const saved=await writeNoteRecord('notes',draft.id,draft.base,record,true);
+ if(saved&&libraryDraft?.id===draft.id){libraryDraft.base=noteClone(record);libraryDraft.dirty=false;clearDraft();editorStatus('서버 저장 완료 ✓');}else editorStatus('저장되지 않았습니다. 위 안내를 확인해 주세요.');
+}
+
+function noteText(record){return typeof record?.text==='string'?record.text:'';}
+let dateNotes={},draftTimer=0;
+const draftPrefix='kyh_note_draft_';
+function persistDraft(){
+  if(!libraryDraft?.dirty||!canSync())return;
+  try{
+    localStorage.setItem(draftPrefix+libraryDraft.id,JSON.stringify(libraryDraft));
+    editorStatus('이 기기에 임시 저장됨');
+  }catch{editorStatus('임시 저장 공간이 부족합니다. 저장 버튼을 눌러주세요.');}
+}
+function clearDraft(){
+  clearTimeout(draftTimer);
+  try{if(libraryDraft)localStorage.removeItem(draftPrefix+libraryDraft.id);}catch{}
+  checkDraft();
+}
+function checkDraft(){
+  const host=byId('localDrafts');
+  host.replaceChildren();
+  try{
+    for(const key of Object.keys(localStorage).filter(k=>k.startsWith(draftPrefix))){
+      const d=JSON.parse(localStorage.getItem(key));if(!d?.dirty||!safeNoteKey(d.id))continue;
+      const btn=document.createElement('button');
+      btn.textContent='임시 저장본 열기 · '+(d.title||'제목 없음');
+      btn.onclick=()=>{
+        if(!canLeaveLibraryNote())return;
+        libraryDraft=d;viewedNoteId=d.id;showLibraryEditor();
+        editorStatus('이 기기에서 복구함 · 저장을 눌러 동기화하세요.');
+      };
+      host.appendChild(btn);
+    }
+  }catch{}
+}
+window.addEventListener('pagehide',persistDraft);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)persistDraft();});
+function insertCheckbox(){
+  if(!libraryDraft||libraryBusy)return;
+  restoreNoteSelection();
+  document.execCommand('insertHTML',false,'<input type="checkbox" contenteditable="false">&nbsp;');
+  editLibraryNote();rememberNoteSelection();
+}
+document.addEventListener('change',e=>{
+  if(!e.target.matches('#libraryNoteBody input[type=checkbox]'))return;
+  e.target.toggleAttribute('checked',e.target.checked);
+  editLibraryNote();
+});
+async function separateImages(record,id,epoch){
+  const host=document.createElement('div');host.innerHTML=record.html;
+  for(const img of host.querySelectorAll('img[src]')){
+    const src=img.getAttribute('src');
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(src));
+    const key='img_'+Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+    if(epoch!==authEpoch||!canSync())throw Error('signed out');
+    if(!noteLibrary.notes?.[id]?.html?.includes(key))await DATA_REF.child('noteImages/'+id+'/'+key).set(src);
+    img.removeAttribute('src');img.dataset.asset=key;
+  }
+  record.html=host.innerHTML;
+}
+async function hydrateImages(host,id){
+  try{
+    const epoch=authEpoch;
+    await Promise.all(Array.from(host.querySelectorAll('img[data-asset]'),async img=>{
+      const src=(await DATA_REF.child('noteImages/'+id+'/'+img.dataset.asset).once('value')).val();
+      if(epoch!==authEpoch||!canSync()||!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(src))throw Error('missing');
+      img.src=src;img.dataset.key=img.dataset.asset;img.removeAttribute('data-asset');
+    }));
+    return true;
+  }catch{return false;}
+}
+async function writeNoteRecord(kind,id,base,record,images=false){
+  if(libraryBusy||!canSync()||!safeNoteKey(id))return false;
+  const epoch=authEpoch;
+  libraryBusy=true;byId('noteEditor').inert=true;libraryStatus('저장 중…');
+  try{
+    if(images)await separateImages(record,id,epoch);
+    const result=await DATA_REF.child('noteLibrary/'+kind+'/'+id).transaction(current=>{
+      if(epoch!==authEpoch||!canSync()||!same(current,base))return;
+      return record;
+    },undefined,false);
+    if(epoch!==authEpoch||!canSync())return false;
+    const saved=result.snapshot.val();
+    if(saved)(noteLibrary[kind]||={})[id]=saved;
+    else if(noteLibrary[kind])delete noteLibrary[kind][id];
+    libraryStatus(result.committed?'서버 저장 완료 ✓':'다른 기기에서 변경되었습니다. 작성 중인 내용을 유지했습니다.');
+    return result.committed;
+  }catch{libraryStatus('저장 실패 · 연결을 확인하고 다시 저장해 주세요.');return false;}
+  finally{
+    libraryBusy=false;byId('noteEditor').inert=false;
+    if(epoch===authEpoch&&canSync())renderNotesPanel();
+  }
+}
+async function pinNote(){
+  const id=viewedNoteId,base=noteLibrary.notes?.[id]||null,n=libraryNotes()[id];
+  if(n)await writeNoteRecord('notes',id,base,{...n,pinned:!n.pinned});
+}
+let hitIndex=0;
+function searchReader(){
+  const note=libraryNotes()[viewedNoteId];if(!note)return;
+  const body=byId('noteReaderBody'),term=byId('readerQuery').value.trim().toLowerCase();
+  body.dataset.query=byId('readerQuery').value;
+  const loaded=new Map(Array.from(body.querySelectorAll('img[src][data-key]'),img=>[img.dataset.key,img.src]));
+  body.innerHTML=noteRichHtml(note)||'내용 없음';
+  body.querySelectorAll('img[data-asset]').forEach(img=>{
+    if(loaded.has(img.dataset.asset)){
+      img.src=loaded.get(img.dataset.asset);img.dataset.key=img.dataset.asset;img.removeAttribute('data-asset');
+    }
+  });
+  body.querySelectorAll('input').forEach(input=>input.disabled=true);
+  hydrateImages(body,viewedNoteId).then(ok=>{if(!ok&&body.querySelector('[data-asset]'))libraryStatus('일부 첨부 이미지를 불러오지 못했습니다.');});
+  const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT),texts=[];
+  while(term&&walker.nextNode())texts.push(walker.currentNode);
+  for(const node of texts){
+    const raw=node.data,lower=raw.toLowerCase(),frag=document.createDocumentFragment();
+    let offset=0,i;
+    while((i=lower.indexOf(term,offset))!==-1){
+      const mark=document.createElement('mark');mark.textContent=raw.slice(i,i+term.length);
+      frag.append(raw.slice(offset,i),mark);offset=i+term.length;
+    }
+    if(offset){frag.append(raw.slice(offset));node.replaceWith(frag);}
+  }
+  hitIndex=-1;nextHit();
+}
+function nextHit(){
+  const marks=byId('noteReaderBody').querySelectorAll('mark');
+  if(marks.length){
+    marks[hitIndex]?.classList.remove('hit');
+    hitIndex=(hitIndex+1)%marks.length;
+    marks[hitIndex].classList.add('hit');marks[hitIndex].scrollIntoView({block:'nearest'});
+  }
+  byId('hitCount').textContent=byId('readerQuery').value?(marks.length?`${hitIndex+1}/${marks.length}`:'0건'):'';
+}
+const trashLifetime=30*86400000;
+function trashNotes(){
+  return Object.entries(noteLibrary.notes||{}).filter(([id,n])=>safeNoteKey(id)&&n?.deleted&&n.deletedAt&&n.deletedAt+trashLifetime>Date.now());
+}
+function renderTrash(q){
+  const rows=trashNotes().filter(([,n])=>[n.title,n.text].join(' ').toLowerCase().includes(q));
+  byId('notesCount').textContent='삭제일로부터 30일간 보관';
+  byId('notesBody').innerHTML=rows.map(([id,n])=>`<div class="trash-card"><b>${escapeHtml(n.title||'제목 없는 메모')}</b><small>${Math.ceil((n.deletedAt+trashLifetime-Date.now())/86400000)}일 남음</small><button onclick="restoreNote('${id}')">복원</button></div>`).join('')||'보관된 메모가 없습니다.';
 }
 async function deleteLibraryNote(){
- if(!libraryDraft||libraryBusy||!confirm('이 메모를 삭제할까요?'))return;const draft=noteClone(libraryDraft);
- if(await transactNoteLibrary(lib=>{if(!sameLibraryNote(lib.notes[draft.id],draft.base))return false;lib.notes[draft.id]={deleted:true,updatedAt:Date.now()};return true;})){libraryDraft=null;viewedNoteId='';setNoteSurface('list');}
+  if(!libraryDraft||libraryBusy)return;
+  const {id,base}=libraryDraft,n=libraryNotes()[id];
+  if(!n){closeLibraryNote();return;}
+  if(!confirm('저장된 메모를 휴지통으로 이동할까요? 미저장 수정은 버려지고 30일 동안 복원할 수 있습니다.'))return;
+  if(await writeNoteRecord('notes',id,base,{...n,deleted:true,deletedAt:Date.now()})){
+    clearDraft();libraryDraft=null;viewedNoteId='';setNoteSurface('list');renderNotesPanel();
+  }
 }
+async function restoreNote(id){
+  const base=noteLibrary.notes?.[id];if(!base?.deletedAt||Date.now()>=base.deletedAt+trashLifetime)return;
+  const n={...base,category:noteCategoryOf(base)};delete n.deleted;delete n.deletedAt;
+  if(await writeNoteRecord('notes',id,base,n))selectNoteCategory('all');
+}
+const expiring=new Set();
+async function expireTrash(){
+  const epoch=authEpoch;
+  for(const [id,n] of Object.entries(noteLibrary.notes||{})){
+    if(!canSync()||epoch!==authEpoch||restoring)return;
+    if(!safeNoteKey(id)||expiring.has(id)||!n?.deleted||!n.deletedAt||Date.now()<n.deletedAt+trashLifetime)continue;
+    expiring.add(id);
+    try{
+      // Replace expired date-note overrides with a tombstone so a legacy source cannot reappear.
+      const result=await DATA_REF.child('noteLibrary/notes/'+id).transaction(now=>
+        epoch===authEpoch&&canSync()&&same(now,n)?(id.startsWith('date_')?{deleted:true}:null):undefined,undefined,false);
+      if(result.committed&&epoch===authEpoch&&canSync())await DATA_REF.child('noteImages/'+id).remove();
+    }catch{libraryStatus('휴지통 정리는 다음 연결 때 다시 시도합니다.');}
+    finally{expiring.delete(id);}
+  }
+}
+setInterval(expireTrash,3600000);

@@ -8,7 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.setContent(fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,''));
   await page.addStyleTag({content:fs.readFileSync(path.join(root,'css/styles.css'),'utf8')});
   await page.addScriptTag({content:`Object.defineProperty(window,'localStorage',{value:{getItem(){return null},setItem(){}}});window.firebase={initializeApp(){},database(){return {ref(){return {on(){},update(){return Promise.resolve()}}}}}};window.canSync=()=>true;window.startSecurity=()=>document.body.classList.remove('auth-locked');`});
-  for(const file of ['diary.js','app.js'])await page.addScriptTag({content:fs.readFileSync(path.join(root,'js',file),'utf8')});
+  await require('./load-app.cjs')(page);
   await page.evaluate(()=>{
    cur=new Date(2026,10,1);
    events=Array.from({length:30},(_,i)=>({title:'아주 긴 일정 제목 '.repeat(8)+i,date:'2026-11-05',cat:'school',repeat:'weekly',checklist:true,checkId:'evt_ab_'+i.toString(16)}));
@@ -23,7 +23,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    assert.ok(await page.locator('.mobile-event-marker:visible').count()>0);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    const grid=await page.locator('#daysGrid').boundingBox();assert.ok(grid.x>=0&&grid.x+grid.width<=width);
-   if(width===390){await page.locator('.calendar').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'tests','mobile-grid-'+theme+'.png')});}
+   if(width===390){await page.locator('.calendar').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(require('node:os').tmpdir(),'mobile-grid-'+theme+'.png')});}
   }
   await page.locator('.mobile-event-marker').first().click();
   assert.equal(await page.locator('#detailBody .evt-card').count(),30);

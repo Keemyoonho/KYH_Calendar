@@ -22,7 +22,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    assert.ok(await page.locator('#authGate h1').evaluate(e=>e.scrollWidth<=e.clientWidth));
    assert.equal(await page.locator('.app').isVisible(),false);
-   if(width!==320)await page.screenshot({path:path.join(root,'tests',`login-${theme}-${width}.png`)});
+   if(width!==320)await page.screenshot({path:path.join(require('node:os').tmpdir(),`login-${theme}-${width}.png`)});
   }
   await page.setViewportSize({width:320,height:280});
   assert.ok((await page.locator('#authGate').boundingBox()).y>=0,'short screens must scroll from the top');

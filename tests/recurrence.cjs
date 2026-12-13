@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8');
+const source=['sync','schedule','ledger','app'].map(name=>fs.readFileSync(path.join(__dirname,'../js/'+name+'.js'),'utf8')).join('\n');
 const nodes = new Map();
 const days = Array.from({length:7},(_,d)=>({value:String(d),checked:false}));
 function element(id){
@@ -14,10 +14,10 @@ const ctx = vm.createContext({
   firebase:{initializeApp(){},database(){return {ref(){return {}}};}},
   localStorage:{getItem(){return null;},setItem(){}},
   document:{getElementById:element,querySelectorAll(selector){return selector.includes(':checked')?days.filter(d=>d.checked):days;},addEventListener(){}},
-  setTimeout(){},clearTimeout(){},confirm(){return true;},alert(message){throw Error(message);},console
+  crypto:require('node:crypto').webcrypto, window:{addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){},confirm(){return true;},alert(message){throw Error(message);},console
 });
 vm.runInContext(source.replace('initMoneyInputs(); updateThemeButton(); updateViewMode(); render(); startSecurity();',''),ctx);
-vm.runInContext('render=()=>{}; renderDetail=()=>{}; saveLocal=()=>{}; pushToFirebase=()=>{};',ctx);
+vm.runInContext('render=()=>{}; renderDetail=()=>{}; pushToFirebase=()=>{};',ctx);
 const run = code=>vm.runInContext(code,ctx);
 test('legacy weekly, multi-day boundaries, monthly/yearly and transactions',()=>{
   assert.equal(run("occursOn({date:'2026-09-07',repeat:'weekly'},'2026-09-14')"),true);

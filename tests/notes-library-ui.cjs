@@ -15,7 +15,9 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    window.firebase={initializeApp(){},database(){return {ref(){return ref}}}};
    window.canSync=()=>allowed;window.startSecurity=()=>document.body.classList.remove('auth-locked');
   `});
-  for(const file of ['diary.js','notes.js','app.js'])await page.addScriptTag({content:fs.readFileSync(path.join(root,'js',file),'utf8')});
+  await page.exposeFunction('hashBytes',bytes=>[...require('node:crypto').createHash('sha256').update(Buffer.from(bytes)).digest()]);
+  await page.evaluate(()=>{if(!crypto.subtle)Object.defineProperty(crypto,'subtle',{value:{digest:async(_,b)=>Uint8Array.from(await hashBytes([...b]))}});});
+  await require('./load-app.cjs')(page);
   await page.evaluate(()=>{receiveDateNotes(cloud);setViewMode('notes')});
   assert.equal(await page.locator('.calendar').isVisible(),false);
   assert.equal(await page.locator('#notesBody .note-card').count(),1);
@@ -44,7 +46,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.evaluate(()=>reloadLibraryNote());assert.equal(await page.locator('#libraryNoteBody').innerText(),'다른 기기');
   await page.locator('#libraryNoteBody').fill('최종');await page.evaluate(()=>saveLibraryNote());
   await page.evaluate(()=>closeLibraryNote());await page.evaluate(()=>deleteNoteCategory());
-  assert.equal(await page.evaluate(id=>cloud.noteLibrary.notes[id].category,id),'uncategorized');
+  assert.equal(await page.evaluate(id=>noteCategoryOf(cloud.noteLibrary.notes[id]),id),'uncategorized');
   await page.evaluate(()=>{selectNoteCategory('uncategorized');openLibraryNote('date_2026-11-07',true)});
   await page.locator('#libraryNoteBody').fill('기존 메모 편집');await page.evaluate(()=>saveLibraryNote());
   assert.equal(await page.evaluate(()=>cloud.dateNotes['2026-11-07'].text),'기존 메모 원본');
@@ -59,15 +61,11 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    await page.evaluate(()=>openLibraryNote(Object.keys(libraryNotes())[0]));
    assert.equal(await page.locator('#noteReader').isVisible(),true);
    assert.ok(await page.locator('#noteReader').evaluate(e=>e.scrollWidth<=e.clientWidth));
-   if(width!==320)await page.screenshot({path:path.join(root,'tests', 'notes-library-'+width+'-'+theme+'.png'),fullPage:true});
+   if(width!==320)await page.screenshot({path:path.join(require('node:os').tmpdir(), 'notes-library-'+width+'-'+theme+'.png'),fullPage:true});
   }
   await page.evaluate(()=>setViewMode('schedule'));assert.equal(await page.locator('.calendar').isVisible(),true);assert.equal(await page.locator('#notesPanel').isVisible(),false);
   await page.evaluate(()=>setViewMode('ledger'));assert.equal(await page.locator('.calendar').isVisible(),true);
   await page.evaluate(async()=>{
-    cloud.slots=[{body:'remove'}];cloud.quickMemo='remove';
-    await purgeScheduleMemos(cloud);
-    if(cloud.slots!==null||cloud.quickMemo!==null)throw Error('purge failed');
-    if(!cloud.dateNotes||!cloud.noteLibrary)throw Error('unrelated notes removed');
     noteLibrary.categories={old:{name:'old',createdAt:1},newer:{name:'newer',createdAt:2}};
     activeNoteCategory='newer';cloud.noteLibrary=structuredClone(noteLibrary);
     await pinNoteCategory();
@@ -92,7 +90,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     const rows=await page.locator('#buyList>.todo-item').evaluateAll(es=>es.map(e=>({y:e.getBoundingClientRect().y,w:e.getBoundingClientRect().width})));
     assert.equal(rows.length,3);assert.ok(rows.every((r,i)=>!i||r.y>rows[i-1].y));assert.ok(rows.every(r=>Math.abs(r.w-rows[0].w)<1));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await page.locator('#buyList').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'tests','buy-rows-'+width+'.png')});
+    await page.locator('#buyList').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(require('node:os').tmpdir(),'buy-rows-'+width+'.png')});
   }
   await page.locator('#buyOpenButton').click();await page.locator('#buyCancelEdit').click();assert.equal(await page.locator('#buyForm').isVisible(),false);
   await page.evaluate(()=>{curBuySlot=1;buySlots[1]={title:'보관 목록',items:[{text:'월별 복사',description:'설명',category:'care',price:16000,link:'https://example.com/item',done:true}]};renderBuySlot()});
@@ -128,7 +126,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   for(const width of [1280,390,320])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1000});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await page.waitForTimeout(350);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   if(width===390)await page.screenshot({path:path.join(root,'tests','rich-notes-'+theme+'.png'),fullPage:true});
+   if(width===390)await page.screenshot({path:path.join(require('node:os').tmpdir(),'rich-notes-'+theme+'.png'),fullPage:true});
   }
   await page.locator('#libraryNoteBody').fill(Array.from({length:160},(_,i)=>'긴 메모 '+i).join('\n'));
   for(const width of [1280,390]){
@@ -138,7 +136,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    const metrics=await page.locator('#libraryNoteBody').evaluate(e=>{e.scrollTop=e.scrollHeight;return {client:e.clientHeight,scroll:e.scrollHeight,top:e.scrollTop}});
    assert.ok(metrics.scroll>metrics.client);assert.ok(metrics.top>0);assert.ok(metrics.client<=560);
    const after=await page.locator('.note-format-toolbar').boundingBox();assert.equal(after.y,before.y);
-   await page.screenshot({path:path.join(root,'tests','note-scroll-'+width+'.png')});
+   await page.screenshot({path:path.join(require('node:os').tmpdir(),'note-scroll-'+width+'.png')});
   }
   await page.evaluate(()=>{
     const body=document.getElementById('libraryNoteBody');body.innerHTML='';noteSelection=null;body.focus();
@@ -148,28 +146,27 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.equal(ps.length,3);assert.ok(Math.abs(ps[1].y-ps[0].y-ps[0].h)<2);
   assert.equal(await page.locator('#libraryNoteBody b').textContent(),'첫 줄');
   assert.equal(await page.evaluate(()=>cleanNoteHtml('<p>첫 줄</p><p><br></p><p>셋째 줄</p>')),'<p>첫 줄</p><p><br></p><p>셋째 줄</p>');
-  await page.evaluate(()=>{libraryDraft=null;setViewMode('ledger');cur=new Date(2026,10,1);transactions=[{date:'2026-11-05',type:'expense',amount:60000,category:'food',repeat:'none'},{date:'2026-11-06',type:'income',amount:900000,category:'etc',repeat:'none'}];fixedExpenses=[];render()});
-  await page.locator('#statsBudgetInput').fill('100000');await page.evaluate(()=>saveStatsBudget('total'));
-  assert.match(await page.locator('#statsBudgetSummary').textContent(),/60% 소비/);
+  await page.evaluate(()=>{libraryDraft=null;setViewMode('ledger');cur=new Date(2026,10,1);invalidateLedger();transactions=[{date:'2026-11-05',type:'expense',amount:60000,category:'food',repeat:'none'},{date:'2026-11-06',type:'income',amount:900000,category:'etc',repeat:'none'}];fixedExpenses=[];render()});
+  const targets=page.locator('#budgetFields input');
+  await page.evaluate(()=>openBudget());await targets.first().fill('100000');await targets.nth(1).fill('50000');
+  await page.evaluate(()=>saveBudget());await page.waitForFunction(()=>!pending.length);
+  assert.match(await page.locator('#categoryBars').textContent(),/60% 사용.*120% 사용.*10,000원 초과/s);
   assert.equal(await page.evaluate(()=>cloud.monthlyBudgets['2026-11']),100000);
-  await page.locator('#categoryBudget_food').fill('50000');await page.evaluate(()=>saveStatsBudget('food'));
-  assert.match(await page.locator('.category-goal-row').filter({has:page.locator('#categoryBudget_food')}).textContent(),/120% 소비.*10,000원 초과/);
   assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),50000);
-  await page.evaluate(()=>changeMonth(1));
-  assert.equal(await page.locator('#categoryBudget_food').inputValue(),'');
-  await page.locator('#categoryBudget_food').fill('200000');await page.evaluate(()=>saveStatsBudget('food'));
+  await page.evaluate(()=>{changeMonth(1);openBudget()});assert.equal(await targets.nth(1).inputValue(),'');
+  await targets.nth(1).fill('200000');await page.evaluate(()=>saveBudget());
   assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),50000);
-  await page.evaluate(()=>changeMonth(-1));
-  await page.locator('#categoryBudget_food').fill('70000');await page.evaluate(async()=>{fail=true;await saveStatsBudget('food');fail=false});
-  assert.match(await page.locator('#statsBudgetStatus').textContent(),/저장 실패/);
-  assert.equal(await page.locator('#categoryBudget_food').inputValue(),'70,000');
-  await page.locator('#categoryBudget_food').fill('0');await page.evaluate(()=>saveStatsBudget('food'));
-  assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),null);
+  await page.evaluate(()=>{changeMonth(-1);openBudget()});await targets.nth(1).fill('70000');
+  await page.evaluate(()=>{fail=true;saveBudget();});assert.match(await page.innerText('#syncMsg'),/재시도/);
+  await page.evaluate(()=>{fail=false;manualRefresh()});await page.waitForFunction(()=>!pending.length);
+  assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),70000);
+  await page.evaluate(()=>openBudget());await targets.nth(1).fill('0');await page.evaluate(()=>saveBudget());
+  assert.equal(await page.evaluate(()=>cloud.categoryBudgets['2026-11'].food),undefined);
   for(const width of [1280,390,320])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:950});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await page.waitForTimeout(350);
    await page.locator('#ledgerStatsPanel').scrollIntoViewIfNeeded();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   if(width===390)await page.screenshot({path:path.join(root,'tests','budget-goals-'+theme+'.png'),fullPage:true});
+   if(width===390)await page.screenshot({path:path.join(require('node:os').tmpdir(),'budget-goals-'+theme+'.png'),fullPage:true});
   }
   assert.deepEqual(errors,[]);console.log('PASS: categories, CRUD, legacy preservation, sync conflict/offline/auth, search, mobile/desktop themes, calendar isolation');
  }finally{await browser.close();}

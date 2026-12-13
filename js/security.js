@@ -5,7 +5,8 @@ let syncReady=false,authEpoch=0;
 function isCalendarOwner(){const user=firebase.auth().currentUser;return !!OWNER_UID&&user?.uid===OWNER_UID;}
 function canSync(){return syncReady&&isCalendarOwner();}
 function lockCalendar(message){
-  syncReady=false;clearTimeout(syncTimer);DATA_REF.off();
+  syncReady=false;unsubscribeCalendar();
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
   document.body.classList.add('auth-locked');
   document.getElementById('authMessage').textContent=message;
 }
@@ -33,7 +34,9 @@ async function loginCalendar(){
   }
 }
 async function logoutCalendar(){
-  if(typeof hasUnsavedDateNotes==='function'&&hasUnsavedDateNotes()&&!confirm('저장하지 않은 날짜 메모가 있습니다. 로그아웃하면 입력이 사라집니다. 계속할까요?'))return;
+  if(canSync()&&(pending.length||libraryBusy||restoring))return alert('저장이 끝난 후 로그아웃해 주세요.');
+  if(hasLibraryDraft()&&!confirm('메모 초안이 이 기기에 남아 있습니다. 로그아웃할까요?'))return;
+  persistDraft();
   authEpoch++;lockCalendar('로그아웃 중입니다.');
   try{await firebase.auth().signOut();location.reload();}catch(e){document.getElementById('authMessage').textContent='로그아웃 실패. 다시 시도해 주세요.';}
 }

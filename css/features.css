@@ -1,0 +1,114 @@
+/* Compact controls share the calendar's light and dark glass palette. */
+[hidden],body.ledger-view #scheduleTools,body.notes-view #scheduleTools {display:none!important}
+.small-value{display:none}
+body.auth-locked .sheet {display:none}
+.nav-wrap .today-jump {width:auto;padding:0 12px;font-size:.78rem;border-radius:18px}
+#scheduleTools {background:var(--glass-panel);border-inline:1px solid var(--glass-line);font-size:.82rem;color:var(--glass-text)}
+.tools-nav {display:flex;gap:6px;padding:9px 17px;align-items:center;flex-wrap:wrap}
+:is(.tool-toggle,.chip,.sheet button,.trash-card button,#localDrafts button,.quick-link button) {
+  background:var(--glass-inset);color:var(--glass-text);border:1px solid var(--glass-line);
+  font:inherit;font-weight:600;cursor:pointer;border-radius:9px;padding:8px 12px;white-space:nowrap
+}
+.tool-toggle {display:inline-flex;align-items:center;gap:6px;border-color:transparent;background:transparent}
+.tool-toggle svg {width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round}
+.tool-toggle:hover,.chip:hover,.day-link:hover,#buyMenu button:hover,.sheet button:hover {background:var(--glass-hover)}
+.tool-toggle[aria-expanded=true],.chip.primary,.sheet .primary {background:var(--glass-accent);color:var(--glass-on)}
+.tool-panel {padding:12px 20px 18px;border-top:1px solid var(--glass-line);color:var(--glass-muted)}
+.tool-list {max-height:250px;overflow:auto;margin-top:10px;overscroll-behavior:contain}
+.line {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;overflow-wrap:anywhere}
+.line span {min-width:0;color:var(--glass-muted);font-size:.78rem}
+.line strong {min-width:0}
+.tool-list .line,.report .line {padding:10px 2px;border-bottom:1px solid var(--glass-line)}
+.tool-panel .day-link,#buyMenu button {width:100%;color:var(--glass-text);font:inherit;background:transparent;border:0;cursor:pointer;text-align:left}
+.study-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+#clockTime {font-variant-numeric:tabular-nums;color:var(--glass-text);font-size:1.3rem;font-weight:700}
+.clock-actions,.sheet-actions {display:flex;gap:8px;margin:10px 0 16px}
+.clock-actions button,.sheet-actions button {flex:1}
+:is(.tool-panel,.sheet,.find-note) :is(input,select) {min-width:0;width:100%;border:1px solid var(--glass-line);border-radius:9px;padding:9px 12px;background:var(--glass-field);color:var(--glass-text);font:inherit}
+.link-form {display:grid;grid-template-columns:1fr 2fr auto;gap:8px}
+#linkList {display:flex;flex-wrap:wrap;gap:8px}
+.quick-link {display:flex;gap:6px;align-items:center;border:1px solid var(--glass-line);border-radius:12px;padding-left:12px;margin-bottom:12px}
+.quick-link a {color:var(--glass-text);overflow-wrap:anywhere;text-decoration:none}
+.quick-link button,.grip {background:none;border:none;color:var(--glass-muted)}
+.sheet {background:var(--glass-solid);color:var(--glass-text);border:1px solid var(--glass-line);border-radius:20px;width:min(420px,94vw);margin:auto;padding:22px;font:inherit;font-size:.86rem;box-shadow:0 18px 58px #0003;max-height:90dvh;overflow:auto}
+.sheet::backdrop {background:#0007;backdrop-filter:blur(5px)}
+.sheet fieldset {border:none}
+.sheet>button,.sheet fieldset button {margin-top:8px;width:100%;padding:12px}
+.sheet h2 {font-size:1.06rem}
+.sheet p {color:var(--glass-muted);line-height:1.6;overflow-wrap:anywhere;margin:12px 0;white-space:pre-line}
+.sheet-actions {margin-bottom:0}
+#budgetFields {margin-top:16px;display:grid;gap:7px}
+#budgetFields input {max-width:55%;text-align:right}
+#budgetFields label:first-child {font-weight:700;padding-bottom:10px;border-bottom:1px solid var(--glass-line)}
+#budgetDisplay {font-size:1.03rem;font-family:inherit;cursor:pointer;font-weight:700;color:var(--glass-text);border:0;background:none}
+#budgetDisplay::after {content:" ✎";font-size:.8rem;color:var(--glass-muted)}
+#ledgerStatsPanel .stats-overview {grid-template-columns:repeat(4,minmax(0,1fr))}
+#categoryBars {display:grid;gap:12px;font-size:.82rem}
+.usage-row {display:grid;grid-template-columns:minmax(92px,1fr) auto 100px;gap:6px 12px;align-items:center;font-variant-numeric:tabular-nums}
+.usage-row>span:nth-child(2),.usage-row small,.usage-row strong {text-align:right}
+.usage-row small {color:var(--glass-muted)}
+.usage-row .category-bar-track {grid-column:1/3}
+.usage-row .category-bar-track:last-child {grid-column:1/-1}
+.report {border-top:1px solid var(--glass-line);padding-top:14px;margin-top:16px;font-size:.82rem}
+.report summary {font-weight:700;cursor:pointer}
+.report summary strong {float:right}
+.report[open] summary {margin-bottom:14px}
+#spendTrend {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:end;gap:8px;font-variant-numeric:tabular-nums}
+#spendTrend div {text-align:center;overflow-wrap:anywhere}
+#spendTrend i {display:block;border-radius:5px 5px 0 0;margin:6px auto;background:var(--glass-accent);opacity:.5;width:58%}
+#spendTrend div:last-child i {opacity:1}
+#spendTrend span {color:var(--glass-muted)}
+#buyChoose {min-width:0;flex:1;text-align:left;color:var(--glass-text);font:inherit;font-size:.86rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:none;cursor:pointer}
+#buySlotTitle {margin:0 0 6px;width:100%;font-weight:500}
+#buyCost {font-size:.75rem;color:var(--glass-muted);padding-bottom:6px}
+#buyMenu {overflow-y:auto;max-height:254px;background:var(--glass-inset);border:1px solid var(--glass-line);border-radius:12px;margin-bottom:12px;overscroll-behavior:contain}
+#buyMenu button {padding:10px;font-size:.8rem}
+#buyMenu button[aria-pressed=true],#trashButton[aria-pressed=true] {background:var(--glass-hover)}
+.grip {cursor:grab;touch-action:none;padding:7px 2px;font-size:1rem}
+#buyList .drop {outline:1px solid var(--glass-muted)}
+#trashButton {margin-top:12px;font-size:.8rem;color:var(--glass-muted)}
+.trash-card {display:grid;gap:12px;padding:18px;background:var(--glass-inset);border-radius:12px;overflow-wrap:anywhere}
+.find-note {margin:14px 0;font-size:.8rem}
+.find-note input {max-width:290px}
+.find-note span {white-space:nowrap;margin-left:auto}
+#noteReaderBody mark {background:var(--glass-hover);color:inherit;border-bottom:1px solid}
+#noteReaderBody mark.hit {background:var(--glass-accent);color:var(--glass-on)}
+#notesPanel input[type=checkbox] {width:1em;height:1em;vertical-align:middle;accent-color:var(--glass-accent);margin-right:.4em}
+#localDrafts button {font-size:.75rem;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){
+  .small-value {display:inline!important}
+  .exact-value,.sync-bar .sync-time {display:none!important}
+  .sync-bar>div:last-child {gap:4px!important;flex-wrap:wrap}
+  .sync-bar .btn-sync {padding:5px 7px}
+  .tools-nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:6px}
+  .tool-toggle {font-size:.71rem;gap:3px;justify-content:center;padding:9px 0}
+  .tool-toggle svg {width:13px;height:13px}
+  #clockBadge:not(:empty){font-size:0;width:6px;height:6px;border-radius:50%;background:currentColor}
+  .tool-panel {padding:12px}
+  .study-columns {grid-template-columns:minmax(0,1fr);gap:16px}
+  .link-form {grid-template-columns:1fr auto}
+  #linkName {grid-column:1/-1}
+  #ledgerStatsPanel .stats-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .usage-row {grid-template-columns:1fr auto;gap:5px;font-size:.76rem}
+  .usage-row strong {grid-column:1;grid-row:2}
+  .usage-row small {grid-column:2;grid-row:2}
+  .usage-row .category-bar-track {grid-row:3;grid-column:1/-1}
+  .usage-row strong {text-align:left}
+  #spendTrend {gap:3px;font-size:.72rem}
+  #spendTrend small {font-size:.64rem}
+  .notes-reader-actions {flex-wrap:wrap}
+  .nav-wrap {gap:4px}
+  .nav-wrap .today-jump {padding:0 7px}
+  #buyMenu .line, #installmentPlans .line {align-items:flex-start;flex-direction:column;gap:3px}
+  #buyList .todo-item {gap:5px}
+  .grip {padding:10px 2px}
+  #budgetDialog input,.tool-panel input {font-size:16px}
+}
+@media(max-width:365px){.tool-toggle svg {display:none}.nav-wrap #monthLabel {min-width:0}.nav-wrap .nav-btn{flex-shrink:0}}
+
+#clockTime {white-space:nowrap;flex:none;letter-spacing:-.02em}
+#scheduleTools .tool-toggle {gap:5px;border-color:transparent!important;background:transparent!important}
+#scheduleTools .tool-toggle:hover {background:var(--glass-hover)!important}
+#scheduleTools .tool-toggle[aria-expanded=true] {background:var(--glass-accent)!important;color:var(--glass-on)!important}
+@media(max-width:390px){#scheduleTools .tool-toggle {gap:2px;font-size:.68rem}}
+@media(max-width:345px){.summary-card .summary-value {font-size:.85rem}}

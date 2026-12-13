@@ -8,7 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.setContent(fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,''));
   await page.addStyleTag({content:fs.readFileSync(path.join(root,'css/styles.css'),'utf8')});
   await page.addScriptTag({content:`Object.defineProperty(window,'localStorage',{value:{getItem(){return null},setItem(){}}});window.firebase={initializeApp(){},database(){return {ref(){return {on(){},update(v){window.saved=JSON.parse(JSON.stringify(v));return Promise.resolve()}}}}}};window.canSync=()=>true;window.startSecurity=()=>document.body.classList.remove('auth-locked');`});
-  await page.addScriptTag({content:fs.readFileSync(path.join(root,'js/app.js'),'utf8')});
+  await require('./load-app.cjs')(page);
   await page.evaluate(()=>{transactions=[{id:'keep',date:'2026-01-01',title:'기존 수입',amount:500,type:'income',repeat:'monthly'}];openTransactionModal('expense','2026-01-31');});
   await page.locator('#transactionAmount').fill('100000');await page.locator('#transactionTitle').fill('노트북');await page.locator('#transactionRepeat').selectOption('monthly');
   await page.locator('#transactionInstallments').fill('3');
@@ -44,7 +44,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   for(const width of [1280,390,320])for(const theme of ['dark','light']){
    await page.setViewportSize({width,height:1000});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
    assert.equal(await page.locator('#transactionOverlay .modal').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
-   if(width===390)await page.screenshot({path:path.join(root,'tests','installments-'+theme+'.png')});
+   if(width===390)await page.screenshot({path:path.join(require('node:os').tmpdir(),'installments-'+theme+'.png')});
   }
   assert.deepEqual(errors,[]);console.log('PASS: split totals, rounding, month-end/leap/year boundaries, finite duration, saved records, installment edits, repeat/income isolation, responsive themes');
  }finally{await browser.close();}
